@@ -20,4 +20,14 @@ public class LeaderboardController(LeaderboardService leaderboardService) : Cont
         var response = await _leaderboardService.GetLeaderboard(uid, limit);
         return Ok(response);
     }
+
+    [HttpGet("{uid}/stats")]
+    [ResponseCache(Duration = 60)]
+    public async Task<ActionResult<PlayerStatsResponse>> GetPlayerStats(string uid)
+    {
+        var viewerUid = User.Identity?.IsAuthenticated == true ? User.GetUid() : null;
+        var response = await _leaderboardService.GetPlayerStats(viewerUid, uid);
+        if (response is null) return NotFound();
+        return Ok(response);
+    }
 }

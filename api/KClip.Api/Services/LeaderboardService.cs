@@ -68,6 +68,60 @@ public class LeaderboardService
         };
     }
 
+    public async Task<PlayerStatsResponse?> GetPlayerStats(string? viewerUid, string targetUid)
+    {
+        var allStats = await _repo.GetAllUserStats();
+
+        var targetData = allStats.FirstOrDefault(s => s.Uid == targetUid);
+        if (targetData.Stats is null) return null;
+
+        // Privacy: hidden users can only be viewed by themselves
+        if (viewerUid != targetUid && (targetData.Profile?.HideFromLeaderboard ?? false))
+            return null;
+
+        // Compute true rank from the full ranked list
+        var allRanked = allStats
+            .Where(s => s.Stats.Played >= MinGamesPlayed)
+            .Select(BuildEntry)
+            .OrderByDescending(e => e.WinPct)
+            .ThenBy(e => e.AvgGuesses)
+            .ThenByDescending(e => e.MaxStreak)
+            .ThenByDescending(e => e.Played)
+            .Select((e, i) => { e.Rank = i + 1; return e; })
+            .ToList();
+
+        var rankEntry = allRanked.FirstOrDefault(e => e.Uid == targetUid);
+        if (rankEntry is null)
+        {
+            rankEntry = BuildEntry(targetData);
+            rankEntry.Rank = 0; // unranked (not enough games)
+        }
+
+        // Ensure all distribution keys are present
+        var distribution = new Dictionary<string, int>
+        {
+            ["1"] = 0, ["2"] = 0, ["3"] = 0,
+            ["4"] = 0, ["5"] = 0, ["6"] = 0, ["X"] = 0,
+        };
+        foreach (var kv in targetData.Stats.GuessDistribution)
+            distribution[kv.Key] = kv.Value;
+
+        return new PlayerStatsResponse
+        {
+            Uid = rankEntry.Uid,
+            DisplayName = rankEntry.DisplayName,
+            PhotoURL = rankEntry.PhotoURL,
+            Played = rankEntry.Played,
+            Wins = rankEntry.Wins,
+            WinPct = rankEntry.WinPct,
+            CurrentStreak = rankEntry.CurrentStreak,
+            MaxStreak = rankEntry.MaxStreak,
+            AvgGuesses = rankEntry.AvgGuesses,
+            Rank = rankEntry.Rank,
+            GuessDistribution = distribution,
+        };
+    }
+
     private static LeaderboardEntry CloneEntry(LeaderboardEntry e)
     {
         return new LeaderboardEntry

@@ -77,6 +77,20 @@ export interface LeaderboardResponse {
   currentUserHidden: boolean
 }
 
+export interface PlayerStatsResponse {
+  uid: string
+  displayName: string
+  photoURL: string | null
+  played: number
+  wins: number
+  winPct: number
+  currentStreak: number
+  maxStreak: number
+  avgGuesses: number
+  rank: number
+  guessDistribution: Record<DistributionKey, number>
+}
+
 export interface ProfileData {
   displayName: string
   photoURL: string | null

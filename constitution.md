@@ -147,7 +147,7 @@ Both frontend and backend deploy automatically via GitHub Actions on push to `ma
 
 * **How to Play modal** — an ℹ️ button in the header opens a `HowToPlay` overlay explaining the rules and colour legend. Close via ✕ button or backdrop click.
 * **Stats modal** — a 📊 button in the header opens a `StatsModal` overlay showing Played, Win %, Current Streak, Max Streak, guess distribution bar chart, and community stats for today. Close via ✕ button or backdrop click.
-* **Leaderboard modal** — a 🏆 button in the header opens a `LeaderboardModal` showing ranked players (visible to all users, including anonymous). Authenticated users see their own position and a visibility toggle. Close via ✕ button or backdrop click.
+* **Leaderboard modal** — a 🏆 button in the header opens a `LeaderboardModal` showing ranked players (visible to all users, including anonymous). Authenticated users see their own position and a visibility toggle. Clicking any player row opens a **player stats view** inline within the same modal (avatar, rank, Played/Win%/Streak/Max Streak tiles, full guess distribution). A ← Back button returns to the list; ✕ closes the modal entirely. Close via ✕ button or backdrop click.
 * **User menu** — when signed in, the user's avatar appears in the header. Clicking it opens the **Profile modal**.
 * **Profile modal** — shows the user's avatar, email (read-only), and an editable display name. Below the form: Reset Password (email/password users only), Sign Out, and Delete Account actions.
 * **Toast notifications** — a `ToastContainer` at the bottom of the screen shows messages via the `useToast` hook. Toasts support `error` (red, default) and `success` (green) variants. API errors are routed through `setApiErrorHandler`.
@@ -223,9 +223,11 @@ Both frontend and backend deploy automatically via GitHub Actions on push to `ma
 * Daily reset is at **00:00 AEST (UTC+10)**
 * Algorithm:
 
-  1. The full song list is **Fisher-Yates shuffled** at build time using a seeded PRNG (mulberry32, seed `20260322`)
-  2. Each day maps to an index: `dayNumber % songCount`
-  3. The shuffled order ensures songs cycle without clustering by artist
+  1. `scripts/generate-puzzle-schedule.mjs` sorts the song list alphabetically, Fisher-Yates shuffles it using a seeded PRNG (mulberry32, seed `20260322`), and outputs the result as `api/KClip.Api/Data/puzzle-schedule.json` (gitignored — must be generated locally before deployment)
+  2. The backend `PuzzleService` loads this JSON at startup
+  3. Each day maps to an index: `dayNumber % scheduleLength`
+  4. The shuffled order ensures songs cycle without clustering by artist
+  5. **To add songs:** use `node scripts/generate-puzzle-schedule.mjs --append` — see §8 (Guessing System → Adding New Songs) for the full safe workflow
 
 * Epoch: **2026-03-22 AEST** (Day 1)
 * Consistent across devices and browsers (all calculations use a fixed AEST offset of UTC+10)
@@ -249,13 +251,30 @@ Both frontend and backend deploy automatically via GitHub Actions on push to `ma
 ### Song List
 
 * Defined as a static TypeScript array in `src/data/songs.ts`
-* Currently contains **145 K-pop tracks** across ~30 artists
-* Entries specify `title` and `artist`; `id` and `audioFile` are auto-generated:
+* Currently contains **143 K-pop tracks** across ~30 artists
+* Entries specify `title` and `artist`; `id` is auto-generated:
 
   * ID: `{artist-slug}-{title-slug}` (e.g. `ikon-killing-me`)
-  * Audio: `{artist-slug}-{title-slug}.mp3`
 * The list is sorted alphabetically by artist, then by title
 * A `songLookup` Map is exported for O(1) lookup by ID
+* **Adding new songs** — see the workflow in §7 (Puzzle Selection Logic) below
+
+### Adding New Songs (Safe Workflow)
+
+To add songs without disrupting the schedule:
+
+1. **Add to `src/data/songs.ts`** — for the search dropdown. Safe at any time; no schedule impact.
+2. **Add the same entries to `scripts/generate-puzzle-schedule.mjs`** — keeps both files in sync. The song list in the script must always match `songs.ts` exactly.
+3. **Run the append script** to extend `puzzle-schedule.json` without touching existing entries:
+   ```
+   node scripts/generate-puzzle-schedule.mjs --append > api/KClip.Api/Data/puzzle-schedule.json
+   ```
+   The script prints which new songs were added and their day numbers to stderr.
+4. **Upload audio** — for each newly-scheduled day, upload a 30-second MP3 to Firebase Storage as `audio/{YYYY-MM-DD}.mp3`. Use the script's output to know which date each new song lands on.
+5. **Redeploy the backend** — `puzzle-schedule.json` is embedded in the container at build time; a new deployment is required for the new schedule to be live.
+6. **Update `song-schedule.md`** — documentation only (gitignored).
+
+**Why `--append` is required (not a full regeneration):** The schedule is stored as an ordered array; the backend uses `dayNumber % schedule.Length` to index into it. Re-running the script from scratch re-shuffles all songs, changing every day's mapping including already-played days. The append mode preserves the first N entries unchanged and only shuffles and appends the new songs at the end.
 
 ### Matching Rules
 
@@ -284,6 +303,7 @@ Both frontend and backend deploy automatically via GitHub Actions on push to `ma
 * **Ranking criteria** — Primary: Win % (min 5 games). Tiebreakers: Average guesses (lower better), Max streak (higher better), Games played (higher better).
 * **Visibility opt-out** — Users can hide themselves from the public leaderboard via a toggle in the modal. Hidden users still see their own true rank. The `hideFromLeaderboard` flag is stored on the user's profile in Firestore.
 * Server-side: `LeaderboardService` computes rankings from all user stats. Hidden users are excluded from the public `entries` list but included when computing the requesting user's rank. Response cached for 60 seconds (with cache-busting after visibility toggle).
+* **Player stats drill-down** — clicking any row in the modal opens a player stats view (inside the same modal panel) that fetches `GET /api/leaderboard/{uid}/stats` and shows that player's full `PlayerStatsResponse` (avatar, rank, tiles, guess distribution). Hidden players return `404` when viewed by others; a player can always view their own stats. Anonymous users can view any non-hidden player's stats.
 
 ---
 
@@ -309,7 +329,7 @@ api/
 │   ├── Models/
 │   │   ├── GameState.cs, Guess.cs, StatsRecord.cs
 │   │   ├── PuzzleSummary.cs, PuzzleResult.cs
-│   │   ├── LeaderboardEntry.cs, LeaderboardResponse.cs
+│   │   ├── LeaderboardEntry.cs, LeaderboardResponse.cs, PlayerStatsResponse.cs
 │   │   ├── UserProfile.cs, MigrationRequest.cs
 │   │   ├── ProfileResponse.cs, UpdateProfileRequest.cs
 │   │   ├── VisibilityRequest.cs, VisibilityResponse.cs
@@ -334,6 +354,7 @@ api/
 | `PUT` | `/api/stats` | Required | Save/update user's stats |
 | `GET` | `/api/puzzles/{date}/summary` | Required | Get daily puzzle summary |
 | `GET` | `/api/leaderboard` | Optional | Get all-time leaderboard (anonymous OK) |
+| `GET` | `/api/leaderboard/{uid}/stats` | Optional | Get a single player's public stats (hidden users: 404 for others, own stats always visible) |
 | `GET` | `/api/profile` | Required | Get user's profile (auto-creates if missing) |
 | `PUT` | `/api/profile` | Required | Update display name |
 | `GET` | `/api/profile/visibility` | Required | Get leaderboard visibility setting |
