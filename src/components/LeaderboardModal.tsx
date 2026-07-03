@@ -157,7 +157,7 @@ function LeaderboardRow({
         </div>
       </td>
       <td className="py-2 text-right font-mono text-gray-300">{entry.winPct.toFixed(0)}%</td>
-      <td className="py-2 text-right font-mono text-gray-300">{entry.avgGuesses.toFixed(1)}</td>
+      <td className="py-2 text-right font-mono text-gray-300">{entry.avgGuesses.toFixed(2)}</td>
       <td className="py-2 text-right font-mono text-gray-300">{entry.maxStreak}</td>
       <td className="py-2 text-right font-mono text-gray-300">{entry.played}</td>
     </tr>
