@@ -1,15 +1,49 @@
 /**
- * One-time script to generate the puzzle schedule as JSON.
+ * Generates the puzzle schedule as JSON.
  * Run: node scripts/generate-puzzle-schedule.mjs > api/KClip.Api/Data/puzzle-schedule.json
+ *
+ * Structure:
+ *   - Part 1 (Days 1–143): original 143 songs shuffled with seed 20260322 — order is frozen.
+ *   - Part 2 (Days 144–208): 65 new songs appended in a fixed order matching song-schedule.md.
+ *   Adding future songs: append a new part below using the same pattern.
  */
-
-// ── Song list (same as songs.ts) ──
 
 function toSlug(text) {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')
 }
 
-const songEntries = [
+function toEntry(e) {
+  return { songId: `${toSlug(e.artist)}-${toSlug(e.title)}`, title: e.title, artist: e.artist }
+}
+
+// ── Mulberry32 PRNG ──
+
+function mulberry32(seed) {
+  return () => {
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed)
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t
+    return ((t ^ t >>> 14) >>> 0) / 4294967296
+  }
+}
+
+function shuffle(arr, seed) {
+  const items = arr.map(toEntry).sort((a, b) => {
+    const c = a.artist.toLowerCase().localeCompare(b.artist.toLowerCase())
+    return c !== 0 ? c : a.title.toLowerCase().localeCompare(b.title.toLowerCase())
+  })
+  const indices = items.map((_, i) => i)
+  const rng = mulberry32(seed)
+  for (let i = indices.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [indices[i], indices[j]] = [indices[j], indices[i]]
+  }
+  return indices.map((i) => items[i])
+}
+
+// ── Part 1: original 143 songs — DO NOT reorder (Days 1–143) ──
+
+const originalSongs = [
   { title: 'LATATA', artist: '(G)I-DLE' },
   { title: 'Nxde', artist: '(G)I-DLE' },
   { title: 'Oh my god', artist: '(G)I-DLE' },
@@ -155,44 +189,79 @@ const songEntries = [
   { title: 'GALA', artist: 'XG' },
 ]
 
-// ── Sort (same as songs.ts) ──
+// ── Part 2: new songs added 2026-08-10, in fixed order matching song-schedule.md (Days 144–208) ──
 
-const songs = songEntries
-  .sort((a, b) => {
-    const artistCmp = a.artist.toLowerCase().localeCompare(b.artist.toLowerCase())
-    if (artistCmp !== 0) return artistCmp
-    return a.title.toLowerCase().localeCompare(b.title.toLowerCase())
-  })
-  .map((e) => ({
-    id: `${toSlug(e.artist)}-${toSlug(e.title)}`,
-    title: e.title,
-    artist: e.artist,
-  }))
+const newSongs = [
+  { title: 'HANN (Alone)', artist: '(G)I-DLE' },
+  { title: 'Fantastic Baby', artist: 'BIGBANG' },
+  { title: 'Heroine', artist: 'SUNMI' },
+  { title: 'MEGAVERSE', artist: 'Stray Kids' },
+  { title: 'Off The Record', artist: 'IVE' },
+  { title: 'DRAMA', artist: 'G-DRAGON' },
+  { title: 'Gee', artist: "Girls' Generation" },
+  { title: 'CHOOM', artist: 'BABYMONSTER' },
+  { title: 'TIC TIC (feat. Pabllo Vittar)', artist: 'NMIXX' },
+  { title: 'SOBER', artist: 'BIGBANG' },
+  { title: "It's Me", artist: 'ILLIT' },
+  { title: 'LEMONADE', artist: 'aespa' },
+  { title: 'BANG BANG BANG', artist: 'BIGBANG' },
+  { title: 'Gashina', artist: 'SUNMI' },
+  { title: 'BODY', artist: 'MEOVV' },
+  { title: 'Crescendo', artist: 'NMIXX' },
+  { title: 'Bad Girl Good Girl', artist: 'miss A' },
+  { title: 'BILLIONAIRE', artist: 'BABYMONSTER' },
+  { title: 'Haru Haru', artist: 'BIGBANG' },
+  { title: 'Who is she', artist: 'KISS OF LIFE' },
+  { title: 'Mean Girls', artist: 'KATSEYE' },
+  { title: '9 and Three Quarters (Run Away)', artist: 'TOMORROW X TOGETHER' },
+  { title: 'REDRED', artist: 'CORTIS' },
+  { title: 'Chill', artist: 'LISA' },
+  { title: 'PINKY UP', artist: 'KATSEYE' },
+  { title: 'Heavy Serenade', artist: 'NMIXX' },
+  { title: 'pporappippam', artist: 'SUNMI' },
+  { title: 'Chk Chk Boom', artist: 'Stray Kids' },
+  { title: 'CELEBRATION', artist: 'LE SSERAFIM' },
+  { title: 'TAIL', artist: 'SUNMI' },
+  { title: 'Mono (feat. skaiwater)', artist: '(G)I-DLE' },
+  { title: 'AYA', artist: 'MAMAMOO' },
+  { title: 'BADVILLAIN', artist: 'BADVILLAIN' },
+  { title: 'In Your Heart (REI Solo)', artist: 'IVE' },
+  { title: 'Genie', artist: "Girls' Generation" },
+  { title: 'GO!', artist: 'CORTIS' },
+  { title: 'BURNING UP', artist: 'MEOVV' },
+  { title: 'Siren', artist: 'SUNMI' },
+  { title: 'Lucifer', artist: 'SHINee' },
+  { title: 'Body to Body', artist: 'BTS' },
+  { title: 'RUN2U', artist: 'STAYC' },
+  { title: 'Catch Catch', artist: 'YENA' },
+  { title: 'After School', artist: 'Weeekly' },
+  { title: 'SUGAR HONEY ICE TEA', artist: 'BABYMONSTER' },
+  { title: 'WDA (Whole Different Animal) (feat. G-DRAGON)', artist: 'aespa' },
+  { title: 'THRILLER', artist: 'BADVILLAIN' },
+  { title: 'High Horse', artist: 'NMIXX' },
+  { title: 'Blue Valentine', artist: 'NMIXX' },
+  { title: 'Hooligan', artist: 'BTS' },
+  { title: 'ICONIC BY MISTAKE', artist: 'LE SSERAFIM' },
+  { title: "Hit 'Em", artist: 'MEOVV' },
+  { title: 'Billyeoon Goyangi (Do the Dance)', artist: 'ILLIT' },
+  { title: 'MAMA', artist: 'EXO-K' },
+  { title: 'MOON', artist: 'BABYMONSTER' },
+  { title: 'The Boys', artist: "Girls' Generation" },
+  { title: 'DDI RO RI', artist: 'MEOVV' },
+  { title: 'ASAP', artist: 'STAYC' },
+  { title: 'LOUD', artist: 'NMIXX' },
+  { title: 'Pierrot', artist: 'LE SSERAFIM' },
+  { title: 'Bad Angel (with LISA)', artist: 'Anyma' },
+  { title: 'NOT CUTE ANYMORE', artist: 'ILLIT' },
+  { title: "You can't sit with us", artist: 'SUNMI' },
+  { title: 'RUN IT', artist: 'Stray Kids' },
+  { title: 'BOOMPALA', artist: 'LE SSERAFIM' },
+  { title: 'Lemon Tang', artist: 'Hearts2Hearts' },
+]
 
-// ── Mulberry32 shuffle (same as puzzle.ts) ──
+// ── Build schedule ──
 
-function mulberry32(seed) {
-  return () => {
-    seed |= 0; seed = seed + 0x6D2B79F5 | 0
-    let t = Math.imul(seed ^ seed >>> 15, 1 | seed)
-    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t
-    return ((t ^ t >>> 14) >>> 0) / 4294967296
-  }
-}
+const part1 = shuffle(originalSongs, 20260322)
+const part2 = newSongs.map(toEntry)
 
-const indices = songs.map((_, i) => i)
-const rng = mulberry32(20260322)
-for (let i = indices.length - 1; i > 0; i--) {
-  const j = Math.floor(rng() * (i + 1));
-  [indices[i], indices[j]] = [indices[j], indices[i]]
-}
-
-// ── Build schedule: day number → song ──
-
-const schedule = indices.map((songIdx) => ({
-  songId: songs[songIdx].id,
-  title: songs[songIdx].title,
-  artist: songs[songIdx].artist,
-}))
-
-console.log(JSON.stringify(schedule, null, 2))
+console.log(JSON.stringify([...part1, ...part2], null, 2))
